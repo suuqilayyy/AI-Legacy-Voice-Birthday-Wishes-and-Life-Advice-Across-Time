@@ -55,7 +55,7 @@ docker-compose up --build -d
 pip install -r requirements.txt
 
 # 2. 启动服务 (带热更新)
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 ```
 
 ---
