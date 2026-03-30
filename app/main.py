@@ -1,11 +1,16 @@
 import os
+from pathlib import Path
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from openai import AsyncOpenAI
 from dotenv import load_dotenv
 
-load_dotenv(".env.local")
+# Load .env.local from project root, regardless of current working directory.
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(PROJECT_ROOT / ".env.local")
 
 app = FastAPI(title="AI 遗音 (EternalBond) Anti-Gravity Core")
 
@@ -20,7 +25,19 @@ app.add_middleware(
 
 # Configuration from environment
 api_key = os.getenv("OPENAI_API_KEY")
-base_url = os.getenv("OPENAI_BASE_URL")
+base_url = os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1"
+
+# Static frontend assets (HTML/CSS/JS)
+static_dir = os.path.join(os.path.dirname(__file__), "static")
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+index_path = os.path.join(static_dir, "index.html")
+
+# Serve frontend entry at /
+@app.get("/", include_in_schema=False)
+async def root():
+    if not os.path.exists(index_path):
+        raise HTTPException(status_code=404, detail="Frontend index.html not found")
+    return FileResponse(index_path)
 
 # Initialize OpenAI Client
 client = AsyncOpenAI(
@@ -54,7 +71,20 @@ async def generate_blessing(req: BlessingRequest):
     模块 B：防幻觉情感生成引擎 (Anti-Hallucination Generation)
     """
     if not api_key:
-        raise HTTPException(status_code=500, detail="OPENAI_API_KEY not found in .env.local")
+        # Demo mode: allow UI to work without OPENAI_API_KEY.
+        # We only reuse user-provided input to avoid hallucinating details.
+        core = (req.core_memories or "").strip().replace("\r\n", "\n")
+        demo_text = (
+            "演示模式：未配置 OPENAI_API_KEY，因此使用本地占位文本生成。\n\n"
+            f"发送者 {req.sender_name} 想把这份{req.tone}的情感送给接收者 {req.receiver_name}。\n"
+            f"触发时刻：{req.occasion}\n"
+            f"核心记忆：{core}\n\n"
+            "如果你想要真实 AI 寄语，请在项目根目录 `.env.local` 中填写 OPENAI_API_KEY。"
+        ).strip()
+        # Keep the text reasonably sized for UI/audio.
+        if len(demo_text) > 900:
+            demo_text = demo_text[:900] + "…"
+        return {"status": "success", "data": {"generated_text": demo_text, "tokens_consumed": 0, "demo": True}}
         
     system_prompt = (
         "你是一个传递真实情感的代理。你只能基于用户提供的 core_memories 进行情感渲染。"

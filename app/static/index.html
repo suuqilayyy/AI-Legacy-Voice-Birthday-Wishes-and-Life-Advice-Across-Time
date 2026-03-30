@@ -1,0 +1,1164 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>AI 遗音 · EternalBond</title>
+    <style>
+      :root{
+        --bg0:#050610;
+        --bg1:#070a18;
+        --glass: rgba(255,255,255,.06);
+        --glass2: rgba(255,255,255,.10);
+        --stroke: rgba(255,255,255,.12);
+        --stroke2: rgba(167,139,250,.35);
+        --txt: rgba(255,255,255,.92);
+        --muted: rgba(255,255,255,.64);
+        --muted2: rgba(255,255,255,.48);
+        --p0:#7c3aed;
+        --p1:#a78bfa;
+        --c0:#06b6d4;
+        --good:#22c55e;
+        --bad:#ef4444;
+        --shadow: 0 30px 70px rgba(0,0,0,.50);
+        --shadow2: 0 12px 30px rgba(0,0,0,.35);
+        --radius: 18px;
+      }
+      *{ box-sizing:border-box; }
+      html{ scroll-behavior:smooth; }
+      body{
+        margin:0;
+        color:var(--txt);
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans", "PingFang SC", "Microsoft YaHei";
+        background:
+          radial-gradient(1200px 720px at 18% 12%, rgba(124,58,237,.42), transparent 55%),
+          radial-gradient(1000px 700px at 85% 24%, rgba(6,182,212,.18), transparent 52%),
+          radial-gradient(700px 520px at 66% 86%, rgba(167,139,250,.14), transparent 48%),
+          linear-gradient(180deg, var(--bg1), var(--bg0) 55%, #04050d);
+        overflow-x:hidden;
+      }
+      a{ color:inherit; }
+      .noise{
+        pointer-events:none;
+        position:fixed; inset:0;
+        opacity:.08;
+        mix-blend-mode:overlay;
+        background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23n)' opacity='.35'/%3E%3C/svg%3E");
+      }
+      .wrap{
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 26px 16px 64px;
+      }
+      .topbar{
+        display:flex; align-items:center; justify-content:space-between;
+        gap:14px;
+        position:sticky; top:0;
+        padding: 14px 0;
+        backdrop-filter: blur(14px);
+        z-index: 20;
+      }
+      .brand{
+        display:flex; align-items:center; gap:12px;
+      }
+      .logo{
+        width:38px; height:38px; border-radius: 14px;
+        background:
+          radial-gradient(10px 10px at 30% 30%, rgba(255,255,255,.95), rgba(255,255,255,0) 60%),
+          linear-gradient(135deg, rgba(124,58,237,.92), rgba(6,182,212,.75));
+        box-shadow: 0 18px 40px rgba(124,58,237,.20), 0 10px 26px rgba(6,182,212,.14);
+        border: 1px solid rgba(255,255,255,.18);
+      }
+      .brand h1{
+        margin:0;
+        font-size: 15px;
+        letter-spacing:.2px;
+        font-weight: 860;
+        line-height:1.05;
+      }
+      .brand p{
+        margin:4px 0 0;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .pill{
+        display:inline-flex; align-items:center; gap:8px;
+        padding: 8px 10px;
+        border-radius: 999px;
+        background: rgba(255,255,255,.05);
+        border: 1px solid rgba(255,255,255,.10);
+        box-shadow: 0 10px 30px rgba(0,0,0,.22);
+        color: rgba(255,255,255,.85);
+        font-size: 12px;
+        user-select:none;
+      }
+      .pill .dot{
+        width:8px;height:8px;border-radius:999px;
+        background: linear-gradient(90deg, var(--p0), var(--c0));
+        box-shadow: 0 0 0 4px rgba(124,58,237,.14);
+      }
+      .kbd{
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+        font-size: 11px;
+        padding: 2px 7px;
+        border-radius: 10px;
+        background: rgba(0,0,0,.26);
+        border: 1px solid rgba(255,255,255,.10);
+        color: rgba(255,255,255,.75);
+      }
+      .stage{
+        margin-top: 14px;
+        position:relative;
+      }
+      .chrome{
+        border-radius: calc(var(--radius) + 10px);
+        border: 1px solid rgba(255,255,255,.10);
+        background:
+          radial-gradient(800px 440px at 18% 10%, rgba(124,58,237,.22), transparent 58%),
+          linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.03));
+        box-shadow: var(--shadow);
+        padding: 14px;
+        overflow:hidden;
+      }
+      .chrome:before{
+        content:"";
+        position:absolute; inset:-2px;
+        background:
+          linear-gradient(120deg, rgba(124,58,237,.22), rgba(6,182,212,.16), rgba(167,139,250,.16));
+        filter: blur(28px);
+        opacity:.55;
+        pointer-events:none;
+      }
+      .chromeInner{
+        position:relative;
+        border-radius: var(--radius);
+        border: 1px solid rgba(255,255,255,.10);
+        background:
+          linear-gradient(180deg, rgba(5,6,16,.70), rgba(5,6,16,.40));
+        box-shadow: var(--shadow2);
+        overflow:hidden;
+      }
+      .headerRow{
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        gap:12px;
+        padding: 16px 18px;
+        border-bottom: 1px solid rgba(255,255,255,.08);
+      }
+      .steps{
+        display:flex; align-items:center; gap:10px;
+      }
+      .step{
+        display:flex; align-items:center; gap:9px;
+        padding: 8px 10px;
+        border-radius: 999px;
+        background: rgba(255,255,255,.04);
+        border: 1px solid rgba(255,255,255,.08);
+        color: rgba(255,255,255,.72);
+        font-size: 12px;
+      }
+      .step .n{
+        width:22px;height:22px;border-radius: 999px;
+        display:flex;align-items:center;justify-content:center;
+        background: rgba(0,0,0,.22);
+        border: 1px solid rgba(255,255,255,.10);
+        color: rgba(255,255,255,.78);
+        font-weight: 820;
+      }
+      .step.active{
+        border-color: rgba(167,139,250,.35);
+        background: linear-gradient(180deg, rgba(124,58,237,.20), rgba(255,255,255,.04));
+        color: rgba(255,255,255,.90);
+      }
+      .step.active .n{
+        background: linear-gradient(135deg, rgba(124,58,237,.95), rgba(6,182,212,.65));
+        border-color: rgba(255,255,255,.18);
+        box-shadow: 0 10px 26px rgba(124,58,237,.18);
+      }
+      .actions{
+        display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+      }
+      .btn{
+        appearance:none;
+        border: 1px solid rgba(255,255,255,.12);
+        background: rgba(255,255,255,.05);
+        color: rgba(255,255,255,.88);
+        padding: 10px 14px;
+        border-radius: 14px;
+        font-weight: 780;
+        font-size: 13px;
+        letter-spacing:.2px;
+        cursor:pointer;
+        user-select:none;
+        position:relative;
+        overflow:hidden;
+        transition: transform .18s ease, filter .18s ease, background .18s ease, border-color .18s ease;
+        box-shadow: 0 14px 34px rgba(0,0,0,.26);
+      }
+      .btn:before{
+        content:"";
+        position:absolute; inset:-2px;
+        background: radial-gradient(280px 120px at var(--x,30%) var(--y,20%), rgba(167,139,250,.30), transparent 55%);
+        opacity:0;
+        transition: opacity .18s ease;
+      }
+      .btn:hover{
+        transform: translateY(-1px);
+        border-color: rgba(167,139,250,.30);
+        filter: brightness(1.05);
+      }
+      .btn:hover:before{ opacity:1; }
+      .btn:active{ transform: translateY(1px); }
+      .btn.primary{
+        border-color: rgba(167,139,250,.32);
+        background: linear-gradient(180deg, rgba(124,58,237,.95), rgba(124,58,237,.58));
+      }
+      .btn.primary:hover{
+        filter: brightness(1.07) saturate(1.05);
+      }
+      .btn.ghost{
+        background: rgba(0,0,0,.18);
+      }
+      .btn.danger{
+        background: rgba(239,68,68,.10);
+        border-color: rgba(239,68,68,.22);
+      }
+      .btn:disabled{
+        opacity:.55;
+        cursor:not-allowed;
+        transform:none !important;
+        filter:none !important;
+      }
+      .content{
+        padding: 18px;
+      }
+      .panelGrid{
+        display:grid;
+        grid-template-columns: 1.05fr .95fr;
+        gap: 14px;
+        align-items:start;
+      }
+      @media (max-width: 980px){
+        .panelGrid{ grid-template-columns: 1fr; }
+      }
+      .card{
+        border-radius: var(--radius);
+        border: 1px solid rgba(255,255,255,.10);
+        background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.03));
+        box-shadow: var(--shadow2);
+        overflow:hidden;
+      }
+      .card .cardHead{
+        padding: 14px 14px 12px;
+        border-bottom: 1px solid rgba(255,255,255,.08);
+        display:flex; align-items:flex-start; justify-content:space-between; gap:12px;
+      }
+      .card h2{
+        margin:0;
+        font-size: 13px;
+        font-weight: 860;
+        letter-spacing:.2px;
+      }
+      .card .sub{
+        margin:6px 0 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height:1.4;
+      }
+      .card .cardBody{ padding: 14px; }
+
+      .fieldRow{
+        display:grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+      }
+      @media (max-width: 740px){
+        .fieldRow{ grid-template-columns: 1fr; }
+      }
+      .field{ margin-bottom: 12px; }
+      .label{
+        display:flex; align-items:center; justify-content:space-between;
+        margin-bottom: 8px;
+        color: rgba(255,255,255,.78);
+        font-size: 12px;
+      }
+      .label .hint{ color: var(--muted2); font-size: 11px; }
+      .control{
+        width:100%;
+        padding: 11px 12px;
+        border-radius: 14px;
+        border: 1px solid rgba(255,255,255,.12);
+        background: rgba(0,0,0,.22);
+        color: rgba(255,255,255,.92);
+        outline:none;
+        transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+      }
+      textarea.control{ min-height: 140px; resize: vertical; }
+      .control:hover{
+        border-color: rgba(167,139,250,.28);
+      }
+      .control:focus{
+        border-color: rgba(167,139,250,.45);
+        box-shadow: 0 0 0 4px rgba(124,58,237,.18);
+      }
+      .chips{
+        display:flex; flex-wrap:wrap; gap:10px;
+        margin-top: 10px;
+      }
+      .chip{
+        cursor:pointer;
+        padding: 8px 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(255,255,255,.12);
+        background: rgba(255,255,255,.05);
+        color: rgba(255,255,255,.82);
+        font-size: 12px;
+        transition: transform .18s ease, border-color .18s ease, background .18s ease;
+      }
+      .chip:hover{
+        transform: translateY(-1px);
+        border-color: rgba(6,182,212,.28);
+        background: rgba(6,182,212,.08);
+      }
+      .chip:active{ transform: translateY(1px); }
+      .note{
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height:1.5;
+      }
+      .err{
+        margin-top: 10px;
+        color: rgba(255,120,120,.95);
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+
+      /* Step pages */
+      .pages{
+        position:relative;
+        min-height: 520px;
+      }
+      .page{
+        position:absolute;
+        inset:0;
+        padding: 0;
+        opacity:0;
+        transform: translateX(18px) scale(.99);
+        pointer-events:none;
+        transition: opacity .28s ease, transform .34s cubic-bezier(.2,.9,.2,1);
+      }
+      .page.active{
+        opacity:1;
+        transform: translateX(0) scale(1);
+        pointer-events:auto;
+      }
+      .page.prev{
+        transform: translateX(-18px) scale(.99);
+      }
+
+      /* Result view */
+      .resultBox{
+        border-radius: var(--radius);
+        border: 1px solid rgba(255,255,255,.10);
+        background: rgba(0,0,0,.20);
+        padding: 14px;
+        min-height: 210px;
+        white-space: pre-wrap;
+        line-height: 1.75;
+        font-size: 13px;
+        color: rgba(255,255,255,.90);
+      }
+      .fadeIn{
+        animation: fadeInUp .55s cubic-bezier(.2,.9,.2,1) both;
+      }
+      @keyframes fadeInUp{
+        from{ opacity:0; transform: translateY(10px); filter: blur(4px); }
+        to{ opacity:1; transform: translateY(0); filter: blur(0); }
+      }
+      .metaRow{
+        display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;
+        margin-top: 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .phone{
+        border-radius: 28px;
+        border: 1px solid rgba(255,255,255,.14);
+        background:
+          radial-gradient(320px 220px at 25% 10%, rgba(124,58,237,.22), transparent 55%),
+          radial-gradient(320px 220px at 76% 20%, rgba(6,182,212,.16), transparent 55%),
+          linear-gradient(180deg, rgba(255,255,255,.08), rgba(255,255,255,.03));
+        box-shadow: var(--shadow);
+        padding: 14px;
+        position:relative;
+        overflow:hidden;
+      }
+      .phone:before{
+        content:"";
+        position:absolute; inset:-2px;
+        background: radial-gradient(420px 260px at 30% 10%, rgba(167,139,250,.22), transparent 60%);
+        filter: blur(26px);
+        opacity:.55;
+        pointer-events:none;
+      }
+      .screen{
+        position:relative;
+        border-radius: 22px;
+        border: 1px solid rgba(255,255,255,.10);
+        background: linear-gradient(180deg, rgba(3,4,10,.72), rgba(3,4,10,.36));
+        overflow:hidden;
+        min-height: 390px;
+      }
+      .lockTop{
+        padding: 14px 14px 10px;
+        border-bottom: 1px solid rgba(255,255,255,.06);
+        display:flex; justify-content:space-between; align-items:center;
+        color: rgba(255,255,255,.75);
+        font-size: 12px;
+      }
+      .notif{
+        padding: 14px;
+      }
+      .bubble{
+        border-radius: 18px;
+        border: 1px solid rgba(255,255,255,.10);
+        background: rgba(255,255,255,.05);
+        box-shadow: 0 18px 40px rgba(0,0,0,.25);
+        padding: 12px 12px;
+      }
+      .bubble .from{
+        display:flex; align-items:center; justify-content:space-between;
+        gap:10px;
+        color: rgba(255,255,255,.86);
+        font-size: 12px;
+        font-weight: 820;
+        margin-bottom: 8px;
+      }
+      .bubble .time{
+        color: rgba(255,255,255,.52);
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .bubble .text{
+        color: rgba(255,255,255,.88);
+        line-height: 1.65;
+        font-size: 13px;
+        white-space: pre-wrap;
+      }
+      .controls{
+        margin-top: 12px;
+        display:flex; flex-wrap:wrap; gap:10px;
+      }
+      .sliders{
+        margin-top: 12px;
+        display:grid;
+        grid-template-columns: 1fr 1fr;
+        gap:10px;
+      }
+      @media (max-width: 980px){
+        .sliders{ grid-template-columns: 1fr; }
+      }
+      .slider{
+        border: 1px solid rgba(255,255,255,.10);
+        background: rgba(255,255,255,.04);
+        border-radius: 14px;
+        padding: 10px 12px;
+      }
+      .slider .t{
+        display:flex; align-items:center; justify-content:space-between;
+        font-size: 12px; color: rgba(255,255,255,.78);
+        margin-bottom: 8px;
+      }
+      input[type="range"]{
+        width:100%;
+        accent-color: var(--p1);
+      }
+      .tag{
+        padding: 3px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        color: rgba(255,255,255,.78);
+        border: 1px solid rgba(255,255,255,.10);
+        background: rgba(0,0,0,.18);
+      }
+      .tag.good{
+        border-color: rgba(34,197,94,.25);
+        background: rgba(34,197,94,.10);
+      }
+
+      /* Loading overlay */
+      .overlay{
+        position:fixed;
+        inset:0;
+        display:none;
+        align-items:center;
+        justify-content:center;
+        padding: 18px;
+        background: rgba(0,0,0,.54);
+        backdrop-filter: blur(12px);
+        z-index: 60;
+      }
+      .overlay.show{ display:flex; }
+      .modal{
+        width:100%;
+        max-width: 560px;
+        border-radius: 22px;
+        border: 1px solid rgba(255,255,255,.14);
+        background:
+          radial-gradient(520px 320px at 20% 10%, rgba(124,58,237,.25), transparent 60%),
+          radial-gradient(520px 320px at 80% 18%, rgba(6,182,212,.14), transparent 60%),
+          linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.04));
+        box-shadow: var(--shadow);
+        padding: 16px;
+        overflow:hidden;
+        position:relative;
+      }
+      .modalInner{
+        border-radius: 18px;
+        border: 1px solid rgba(255,255,255,.10);
+        background: rgba(0,0,0,.20);
+        padding: 16px;
+      }
+      .scan{
+        height: 10px;
+        border-radius: 999px;
+        border: 1px solid rgba(255,255,255,.12);
+        background: rgba(255,255,255,.06);
+        overflow:hidden;
+        margin-top: 12px;
+      }
+      .scan .bar{
+        height:100%;
+        width: 35%;
+        background: linear-gradient(90deg, rgba(124,58,237,.92), rgba(6,182,212,.70), rgba(167,139,250,.85));
+        border-radius: 999px;
+        animation: scanMove 1.1s ease-in-out infinite;
+      }
+      @keyframes scanMove{
+        0%{ transform: translateX(-40%); }
+        50%{ transform: translateX(160%); }
+        100%{ transform: translateX(-40%); }
+      }
+      .shimmer{
+        position:absolute; inset:-40px;
+        background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.10) 45%, transparent 55%);
+        transform: translateX(-40%);
+        animation: shimmer 2.6s ease-in-out infinite;
+        opacity:.35;
+        pointer-events:none;
+      }
+      @keyframes shimmer{
+        0%{ transform: translateX(-45%); }
+        50%{ transform: translateX(45%); }
+        100%{ transform: translateX(-45%); }
+      }
+      .modalTitle{
+        font-weight: 900;
+        letter-spacing: .2px;
+      }
+      .modalDesc{
+        margin-top: 6px;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+      .modalStatus{
+        margin-top: 10px;
+        color: rgba(255,255,255,.72);
+        font-size: 12px;
+      }
+
+      /* Reduce motion */
+      @media (prefers-reduced-motion: reduce){
+        *{ animation:none !important; transition:none !important; scroll-behavior:auto !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="noise"></div>
+    <div class="wrap">
+      <div class="topbar">
+        <div class="brand" aria-label="EternalBond">
+          <div class="logo" aria-hidden="true"></div>
+          <div>
+            <h1>AI 遗音 · EternalBond</h1>
+            <p>把记忆封存成胶囊，让爱在未来准时抵达。</p>
+          </div>
+        </div>
+        <div class="pill" title="后端状态">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="statusText">连接中…</span>
+          <span class="kbd" id="tokenBadge" style="display:none;">tokens: 0</span>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="chrome">
+          <div class="chromeInner">
+            <div class="headerRow">
+              <div class="steps" aria-label="steps">
+                <div class="step active" id="step1Tag"><span class="n">1</span> 输入信息</div>
+                <div class="step" id="step2Tag"><span class="n">2</span> 未来视界</div>
+              </div>
+              <div class="actions">
+                <button class="btn ghost" id="backBtn" disabled>返回</button>
+                <button class="btn primary" id="nextBtn">生成寄语</button>
+              </div>
+            </div>
+
+            <div class="content">
+              <div class="pages" id="pages">
+                <!-- Page 1 -->
+                <section class="page active" id="page1" aria-label="输入信息">
+                  <div class="panelGrid">
+                    <div class="card">
+                      <div class="cardHead">
+                        <div>
+                          <h2>胶囊设定</h2>
+                          <div class="sub">越具体的记忆越能让寄语更真实。你也可以点右侧的“引导提问”快速补全细节。</div>
+                        </div>
+                        <span class="tag" id="modeTag">MODE</span>
+                      </div>
+                      <div class="cardBody">
+                        <div class="fieldRow">
+                          <div class="field">
+                            <div class="label"><span>发送者昵称</span><span class="hint">例如：妈妈 / 阿强</span></div>
+                            <input class="control" id="senderName" autocomplete="off" placeholder="写下 TA 想以谁的身份说话…" />
+                          </div>
+                          <div class="field">
+                            <div class="label"><span>接收者昵称</span><span class="hint">例如：我 / 未来的你</span></div>
+                            <input class="control" id="receiverName" autocomplete="off" placeholder="写下你希望谁收到…" />
+                          </div>
+                        </div>
+
+                        <div class="fieldRow">
+                          <div class="field">
+                            <div class="label"><span>触发时刻</span><span class="hint">例如：18岁成年礼</span></div>
+                            <input class="control" id="occasion" autocomplete="off" placeholder="把它留给哪一天？" />
+                          </div>
+                          <div class="field">
+                            <div class="label"><span>情感基调</span><span class="hint">会影响语气风格</span></div>
+                            <select class="control" id="tone">
+                              <option value="温暖">温暖</option>
+                              <option value="严厉">严厉</option>
+                              <option value="幽默">幽默</option>
+                            </select>
+                          </div>
+                        </div>
+
+                        <div class="field">
+                          <div class="label"><span>核心记忆</span><span class="hint">建议写 2-6 句具体片段</span></div>
+                          <textarea class="control" id="coreMemories" placeholder="例如：我们在雨夜里一起赶公交…你把伞递给我…那天我第一次发现你其实很温柔。"></textarea>
+                          <div class="note" id="promptsHint">正在载入引导提问…</div>
+                          <div class="chips" id="promptChips"></div>
+                          <div class="err" id="errorBox"></div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="card">
+                      <div class="cardHead">
+                        <div>
+                          <h2>引导提问</h2>
+                          <div class="sub">点一下就会追加到“核心记忆”里，作为真实细节的锚点。</div>
+                        </div>
+                        <span class="tag">TIP</span>
+                      </div>
+                      <div class="cardBody">
+                        <div class="note">
+                          - 你可以把回答写成短句。\n
+                          - 真实比华丽更打动人。\n
+                          - 生成后会跳转到“未来视界”页面。
+                        </div>
+                        <div style="height: 10px"></div>
+                        <div class="chips" id="promptChipsSide"></div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <!-- Page 2 -->
+                <section class="page" id="page2" aria-label="生成结果">
+                  <div class="panelGrid">
+                    <div class="card">
+                      <div class="cardHead">
+                        <div>
+                          <h2>生成结果</h2>
+                          <div class="sub">文本会渐显展示，并可一键语音播放（已尝试自动选择更自然的中文音色）。</div>
+                        </div>
+                        <span class="tag good" id="readyTag" style="display:none;">READY</span>
+                      </div>
+                      <div class="cardBody">
+                        <div class="resultBox" id="resultBox">正在等待生成…</div>
+                        <div class="metaRow">
+                          <div id="aiMeta">—</div>
+                          <div id="voiceMeta">语音：加载中…</div>
+                        </div>
+                        <div style="height: 12px"></div>
+                        <div class="field">
+                          <div class="label"><span>音色选择</span><span class="hint">尽量选中文 + Neural/自然</span></div>
+                          <select class="control" id="voiceSelect"></select>
+                        </div>
+                        <div class="sliders">
+                          <div class="slider">
+                            <div class="t"><span>语速</span><span class="tag" id="rateTag">1.00</span></div>
+                            <input type="range" min="0.85" max="1.15" step="0.01" value="1.00" id="rateRange" />
+                          </div>
+                          <div class="slider">
+                            <div class="t"><span>音高</span><span class="tag" id="pitchTag">1.00</span></div>
+                            <input type="range" min="0.90" max="1.10" step="0.01" value="1.00" id="pitchRange" />
+                          </div>
+                        </div>
+                        <div class="controls">
+                          <button class="btn primary" id="speakBtn" disabled>播放语音</button>
+                          <button class="btn danger" id="stopBtn" disabled>停止</button>
+                          <button class="btn" id="copyBtn" disabled>复制文本</button>
+                        </div>
+                        <div class="note">
+                          说明：浏览器语音能力取决于系统安装的语音包；你也可以在系统设置里添加中文语音以获得更自然的音色。
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="phone" aria-label="未来视界">
+                      <div class="screen">
+                        <div class="lockTop">
+                          <span id="lockTime">--:--</span>
+                          <span>未来视界</span>
+                        </div>
+                        <div class="notif">
+                          <div class="bubble">
+                            <div class="from">
+                              <span id="bubbleFrom">来自：—</span>
+                              <span class="time" id="bubbleWhen">—</span>
+                            </div>
+                            <div class="text" id="bubbleText">这里会显示你的寄语内容。</div>
+                          </div>
+                          <div class="note" style="margin-top: 12px">
+                            提示：你可以点击“返回”回到输入页面继续微调，再次生成。
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="overlay" id="overlay" aria-hidden="true">
+      <div class="modal" role="dialog" aria-label="loading">
+        <div class="shimmer" aria-hidden="true"></div>
+        <div class="modalInner">
+          <div class="modalTitle">正在处理与加密…</div>
+          <div class="modalDesc">防幻觉情感生成引擎正在从你的核心记忆里提炼寄语，请稍等片刻。</div>
+          <div class="scan"><div class="bar"></div></div>
+          <div class="modalStatus" id="overlayStatus">等待服务响应…</div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      const statusText = $("statusText");
+      const tokenBadge = $("tokenBadge");
+      const modeTag = $("modeTag");
+
+      const step1Tag = $("step1Tag");
+      const step2Tag = $("step2Tag");
+      const page1 = $("page1");
+      const page2 = $("page2");
+
+      const nextBtn = $("nextBtn");
+      const backBtn = $("backBtn");
+
+      const senderName = $("senderName");
+      const receiverName = $("receiverName");
+      const occasion = $("occasion");
+      const tone = $("tone");
+      const coreMemories = $("coreMemories");
+      const errorBox = $("errorBox");
+
+      const promptsHint = $("promptsHint");
+      const promptChips = $("promptChips");
+      const promptChipsSide = $("promptChipsSide");
+
+      const overlay = $("overlay");
+      const overlayStatus = $("overlayStatus");
+
+      const resultBox = $("resultBox");
+      const bubbleText = $("bubbleText");
+      const bubbleFrom = $("bubbleFrom");
+      const bubbleWhen = $("bubbleWhen");
+      const lockTime = $("lockTime");
+      const aiMeta = $("aiMeta");
+      const voiceMeta = $("voiceMeta");
+      const readyTag = $("readyTag");
+
+      const voiceSelect = $("voiceSelect");
+      const rateRange = $("rateRange");
+      const pitchRange = $("pitchRange");
+      const rateTag = $("rateTag");
+      const pitchTag = $("pitchTag");
+
+      const speakBtn = $("speakBtn");
+      const stopBtn = $("stopBtn");
+      const copyBtn = $("copyBtn");
+
+      let activeStep = 1;
+      let lastGeneratedText = "";
+      let tokensConsumed = 0;
+      let demoMode = false;
+      let voices = [];
+      let currentUtterance = null;
+
+      function setOverlay(show, text){
+        overlay.classList.toggle("show", !!show);
+        overlay.setAttribute("aria-hidden", show ? "false" : "true");
+        if (text) overlayStatus.textContent = text;
+      }
+
+      function setError(msg){
+        errorBox.textContent = msg || "";
+      }
+
+      function smoothFocus(el){
+        try{
+          el.scrollIntoView({behavior:"smooth", block:"center"});
+        }catch(_){}
+        el.focus();
+      }
+
+      function validate(){
+        if (!senderName.value.trim()) return { ok:false, msg:"请填写发送者昵称。", el: senderName };
+        if (!receiverName.value.trim()) return { ok:false, msg:"请填写接收者昵称。", el: receiverName };
+        if (!occasion.value.trim()) return { ok:false, msg:"请填写触发时刻。", el: occasion };
+        if (!tone.value.trim()) return { ok:false, msg:"请选择情感基调。", el: tone };
+        if (!coreMemories.value.trim()) return { ok:false, msg:"请填写核心记忆（越具体越好）。", el: coreMemories };
+        return { ok:true };
+      }
+
+      function setStep(step){
+        activeStep = step;
+        const is1 = step === 1;
+        step1Tag.classList.toggle("active", is1);
+        step2Tag.classList.toggle("active", !is1);
+
+        page1.classList.toggle("active", is1);
+        page2.classList.toggle("active", !is1);
+        page1.classList.toggle("prev", !is1);
+        page2.classList.toggle("prev", false);
+
+        backBtn.disabled = is1;
+        nextBtn.textContent = is1 ? "生成寄语" : "再次生成";
+        nextBtn.classList.toggle("primary", true);
+      }
+
+      async function checkBackend(){
+        try{
+          const res = await fetch("/api/v1/get_prompts", { cache:"no-store" });
+          const ok = res.ok;
+          statusText.textContent = ok ? "已连接" : "连接异常";
+          modeTag.textContent = "ONLINE";
+          return ok;
+        }catch(e){
+          statusText.textContent = "离线";
+          modeTag.textContent = "OFFLINE";
+          return false;
+        }
+      }
+
+      function addPromptChip(container, text){
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "chip";
+        b.textContent = text;
+        b.addEventListener("click", () => {
+          const t = coreMemories.value ? (coreMemories.value.trimEnd() + "\n") : "";
+          coreMemories.value = t + text;
+          smoothFocus(coreMemories);
+        });
+        container.appendChild(b);
+      }
+
+      async function loadPrompts(){
+        promptsHint.textContent = "正在载入引导提问…";
+        promptChips.innerHTML = "";
+        promptChipsSide.innerHTML = "";
+        try{
+          const res = await fetch("/api/v1/get_prompts", { cache:"no-store" });
+          const json = await res.json();
+          const items = (json && json.data) ? json.data : [];
+          if (!items.length){
+            promptsHint.textContent = "暂无引导提问（可直接输入核心记忆）。";
+            return;
+          }
+          promptsHint.textContent = "点击任一提问，自动追加到核心记忆。";
+          items.forEach((p) => {
+            addPromptChip(promptChips, p);
+            addPromptChip(promptChipsSide, p);
+          });
+        }catch(e){
+          promptsHint.textContent = "引导提问加载失败（可跳过）。";
+        }
+      }
+
+      function setResultText(text){
+        resultBox.classList.remove("fadeIn");
+        bubbleText.classList.remove("fadeIn");
+        void resultBox.offsetWidth;
+        void bubbleText.offsetWidth;
+        resultBox.textContent = text || "";
+        bubbleText.textContent = text || "";
+        resultBox.classList.add("fadeIn");
+        bubbleText.classList.add("fadeIn");
+      }
+
+      function nowClock(){
+        const d = new Date();
+        const hh = String(d.getHours()).padStart(2,"0");
+        const mm = String(d.getMinutes()).padStart(2,"0");
+        lockTime.textContent = hh + ":" + mm;
+      }
+
+      function computeWhen(){
+        const o = occasion.value.trim();
+        return o ? ("触发：" + o) : "—";
+      }
+
+      function computeFrom(){
+        const s = senderName.value.trim() || "—";
+        const r = receiverName.value.trim() || "—";
+        bubbleFrom.textContent = `来自：${s} → ${r}`;
+      }
+
+      async function generate(){
+        setError("");
+        const v = validate();
+        if (!v.ok){
+          setError(v.msg);
+          smoothFocus(v.el);
+          return;
+        }
+
+        nextBtn.disabled = true;
+        backBtn.disabled = true;
+        setOverlay(true, "正在生成…");
+        aiMeta.textContent = "生成中…";
+        readyTag.style.display = "none";
+
+        try{
+          const payload = {
+            sender_name: senderName.value.trim(),
+            receiver_name: receiverName.value.trim(),
+            occasion: occasion.value.trim(),
+            tone: tone.value.trim(),
+            core_memories: coreMemories.value.trim(),
+          };
+
+          const res = await fetch("/api/v1/generate_blessing", {
+            method:"POST",
+            headers:{ "Content-Type":"application/json" },
+            body: JSON.stringify(payload),
+          });
+          const json = await res.json();
+          if (!res.ok || json.status !== "success"){
+            throw new Error(json && json.detail ? json.detail : "生成失败，请稍后重试。");
+          }
+          lastGeneratedText = json.data.generated_text || "";
+          tokensConsumed = json.data.tokens_consumed ?? 0;
+          demoMode = !!json.data.demo;
+
+          tokenBadge.style.display = "inline-block";
+          tokenBadge.textContent = `tokens: ${tokensConsumed}`;
+          modeTag.textContent = demoMode ? "DEMO" : "AI";
+          statusText.textContent = demoMode ? "已连接 · 演示模式" : "已连接";
+
+          computeFrom();
+          bubbleWhen.textContent = computeWhen();
+          setResultText(lastGeneratedText || "（空）");
+
+          aiMeta.textContent = demoMode
+            ? "已生成（演示模式：未配置 OPENAI_API_KEY）。"
+            : `已生成，tokens 消耗：${tokensConsumed}`;
+
+          readyTag.style.display = "inline-flex";
+          speakBtn.disabled = !lastGeneratedText;
+          stopBtn.disabled = !lastGeneratedText;
+          copyBtn.disabled = !lastGeneratedText;
+
+          setStep(2);
+          setOverlay(false);
+          try{ $("page2").scrollIntoView({behavior:"smooth", block:"start"}); }catch(_){}
+        }catch(e){
+          setOverlay(false);
+          setError(e.message || String(e));
+          setStep(1);
+        }finally{
+          nextBtn.disabled = false;
+          backBtn.disabled = (activeStep === 1);
+        }
+      }
+
+      function stopSpeak(){
+        try{ window.speechSynthesis.cancel(); }catch(_){}
+      }
+
+      function bestVoiceIndex(list){
+        const prefer = [
+          /zh[-_]?CN/i,
+          /neural|natural/i,
+          /microsoft/i,
+          /xiaoxiao|xiaoyi|yunxi|yunyang|huihui/i,
+        ];
+        let best = -1;
+        let bestScore = -1;
+        for (let i=0;i<list.length;i++){
+          const v = list[i];
+          const name = (v.name || "");
+          const lang = (v.lang || "");
+          const s = (name + " " + lang).toLowerCase();
+          let score = 0;
+          if (lang.toLowerCase().startsWith("zh")) score += 40;
+          if (/zh[-_]?cn/i.test(lang)) score += 30;
+          if (/neural|natural/i.test(s)) score += 18;
+          if (/microsoft|edge|xiaoxiao|xiaoyi|yunxi|yunyang|huihui/i.test(s)) score += 12;
+          if (v.localService) score += 4;
+          if (score > bestScore){ bestScore = score; best = i; }
+        }
+        return best;
+      }
+
+      function renderVoices(){
+        voiceSelect.innerHTML = "";
+        voices = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+
+        if (!voices.length){
+          const opt = document.createElement("option");
+          opt.value = "";
+          opt.textContent = "未检测到可用语音（请在系统安装中文语音包）";
+          voiceSelect.appendChild(opt);
+          voiceSelect.disabled = true;
+          voiceMeta.textContent = "语音：不可用";
+          return;
+        }
+
+        voiceSelect.disabled = false;
+        voices.forEach((v, idx) => {
+          const opt = document.createElement("option");
+          opt.value = String(idx);
+          const label = `${v.name} · ${v.lang}${v.localService ? "" : " · cloud"}`;
+          opt.textContent = label;
+          voiceSelect.appendChild(opt);
+        });
+
+        const best = bestVoiceIndex(voices);
+        voiceSelect.value = String(best >= 0 ? best : 0);
+        const v = voices[Number(voiceSelect.value)];
+        voiceMeta.textContent = v ? (`语音：${v.name}（${v.lang}）`) : "语音：已就绪";
+      }
+
+      function speak(){
+        if (!lastGeneratedText) return;
+        if (!("speechSynthesis" in window)){
+          aiMeta.textContent = "当前浏览器不支持 Web Speech API。";
+          return;
+        }
+
+        stopSpeak();
+        const u = new SpeechSynthesisUtterance(lastGeneratedText);
+        u.lang = "zh-CN";
+        u.rate = Number(rateRange.value || 1.0);
+        u.pitch = Number(pitchRange.value || 1.0);
+
+        const idx = Number(voiceSelect.value);
+        const v = voices && voices[idx] ? voices[idx] : null;
+        if (v) u.voice = v;
+
+        u.onstart = () => { aiMeta.textContent = "播放中…"; };
+        u.onend = () => { aiMeta.textContent = demoMode ? "已生成（演示模式）。" : `已生成，tokens 消耗：${tokensConsumed}`; };
+        u.onerror = (evt) => {
+          aiMeta.textContent = `语音播放失败：${evt && evt.error ? evt.error : ""}`.trim();
+        };
+
+        currentUtterance = u;
+        window.speechSynthesis.speak(u);
+      }
+
+      function bindButtonGlow(btn){
+        btn.addEventListener("pointermove", (e) => {
+          const r = btn.getBoundingClientRect();
+          const x = ((e.clientX - r.left) / r.width) * 100;
+          const y = ((e.clientY - r.top) / r.height) * 100;
+          btn.style.setProperty("--x", x + "%");
+          btn.style.setProperty("--y", y + "%");
+        });
+      }
+
+      async function init(){
+        nowClock();
+        setInterval(nowClock, 12000);
+
+        [nextBtn, backBtn, speakBtn, stopBtn, copyBtn].forEach(bindButtonGlow);
+
+        rateRange.addEventListener("input", () => { rateTag.textContent = Number(rateRange.value).toFixed(2); });
+        pitchRange.addEventListener("input", () => { pitchTag.textContent = Number(pitchRange.value).toFixed(2); });
+
+        voiceSelect.addEventListener("change", () => {
+          const idx = Number(voiceSelect.value);
+          const v = voices && voices[idx] ? voices[idx] : null;
+          voiceMeta.textContent = v ? (`语音：${v.name}（${v.lang}）`) : "语音：已就绪";
+        });
+
+        // voices in some browsers are async
+        if ("speechSynthesis" in window){
+          window.speechSynthesis.onvoiceschanged = renderVoices;
+        }
+        renderVoices();
+
+        backBtn.addEventListener("click", () => {
+          stopSpeak();
+          setStep(1);
+          setError("");
+          try{ page1.scrollIntoView({behavior:"smooth", block:"start"}); }catch(_){}
+          smoothFocus(coreMemories);
+        });
+        nextBtn.addEventListener("click", generate);
+        speakBtn.addEventListener("click", speak);
+        stopBtn.addEventListener("click", () => { stopSpeak(); aiMeta.textContent = "已停止"; });
+        copyBtn.addEventListener("click", async () => {
+          try{
+            await navigator.clipboard.writeText(lastGeneratedText);
+            aiMeta.textContent = "已复制到剪贴板。";
+          }catch(_){
+            aiMeta.textContent = "复制失败（浏览器权限限制）。";
+          }
+        });
+
+        // small UX: auto update bubble fields while typing
+        [senderName, receiverName, occasion].forEach((el) => {
+          el.addEventListener("input", () => {
+            computeFrom();
+            bubbleWhen.textContent = computeWhen();
+          });
+        });
+
+        await checkBackend();
+        await loadPrompts();
+        computeFrom();
+        bubbleWhen.textContent = computeWhen();
+        modeTag.textContent = "READY";
+      }
+
+      window.addEventListener("DOMContentLoaded", init);
+    </script>
+  </body>
+</html>
+
