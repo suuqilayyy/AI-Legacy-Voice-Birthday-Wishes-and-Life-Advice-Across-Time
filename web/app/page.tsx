@@ -86,6 +86,7 @@ type RenderJob = {
   voice_cloned?: boolean;
   voice_fallback_reason?: string | null;
   engine_fallback_reason?: string | null;
+  demo?: boolean;
 };
 
 const statusLabels: Record<RenderJob["status"], string> = {
@@ -101,6 +102,19 @@ const buildFallbackText = (data: FormDataState) => {
   return `亲爱的${data.receiver_name}：\n\n当你走到${data.occasion}这一天，请记得${memory}。我希望你知道，真正重要的不是每一次都赢，而是还能温柔、诚实、勇敢地往前走。\n\n永远爱你的，\n${data.sender_name}`;
 };
 
+const buildDemoText = (data: FormDataState) => {
+  const memory = data.core_memories || "我们一起走过的那些普通日子";
+  return `亲爱的${data.receiver_name}：\n\n当你走到${data.occasion}这一天，希望你还记得${memory}。愿你一直善良、勇敢，走好自己的路。\n\n${data.sender_name}永远爱你。`;
+};
+
+const resolveMediaUrl = (url?: string | null) => {
+  if (!url) return "";
+  if (url.startsWith("/demo/") || /^https?:\/\//.test(url)) return url;
+  return `${API_BASE}${url}`;
+};
+
+const wait = (duration: number) => new Promise((resolve) => window.setTimeout(resolve, duration));
+
 export default function Home() {
   const [view, setView] = useState<ViewMode>("home");
   const [formData, setFormData] = useState<FormDataState>({
@@ -108,7 +122,7 @@ export default function Home() {
     receiver_name: "小周",
     occasion: "18岁成人礼",
     tone: "温暖",
-    core_memories: "",
+    core_memories: "你牵着我第一次走进校园的那个清晨",
   });
   const [config, setConfig] = useState<DigitalHumanConfig | null>(null);
   const [portraitFile, setPortraitFile] = useState<File | null>(null);
@@ -129,12 +143,14 @@ export default function Home() {
   const [still, setStill] = useState(true);
   const [enhancer] = useState(false);
   const [size] = useState(256);
+  const [isDemoMode, setIsDemoMode] = useState(true);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const previewText = generatedText || buildFallbackText(formData);
-  const videoUrl = job?.video_url ? `${API_BASE}${job.video_url}` : "";
-  const audioUrl = job?.audio_url ? `${API_BASE}${job.audio_url}` : "";
-  const sourceImageUrl = job?.source_image_url ? `${API_BASE}${job.source_image_url}` : portraitPreview;
+  const videoUrl = resolveMediaUrl(job?.video_url);
+  const audioUrl = resolveMediaUrl(job?.audio_url);
+  const stageImageUrl = isDemoMode ? "/demo/avatar-father.png" : portraitPreview;
+  const sourceImageUrl = resolveMediaUrl(job?.source_image_url) || stageImageUrl;
   const displayEngine = job?.active_engine || (job?.status === "completed" ? "sadtalker" : engine);
   const ttsReady = Boolean(config?.windows_tts_available || config?.openai_configured);
   const selectedEngine = config?.available_engines?.find((item) => item.id === engine);
@@ -272,6 +288,42 @@ export default function Home() {
     event.preventDefault();
     setErrorMessage("");
 
+    if (isDemoMode) {
+      const text = generatedText.trim() || buildDemoText(formData);
+      setGeneratedText(text);
+      setIsSubmittingVideo(true);
+      setView("reveal");
+
+      const demoJob: RenderJob = {
+        id: "demo",
+        status: "queued",
+        stage: "读取演示胶囊",
+        progress: 8,
+        source_image_url: "/demo/avatar-father.png",
+        video_url: null,
+        audio_url: null,
+        active_engine: "sadtalker",
+        requested_engine: "demo",
+        voice_cloned: false,
+        demo: true,
+      };
+      setJob(demoJob);
+      await wait(520);
+      setJob({ ...demoJob, status: "synthesizing", stage: "载入已生成语音", progress: 34 });
+      await wait(620);
+      setJob({ ...demoJob, status: "rendering", stage: "载入 SadTalker 口型成片", progress: 72 });
+      await wait(760);
+      setJob({
+        ...demoJob,
+        status: "completed",
+        stage: "演示成片已就绪",
+        progress: 100,
+        video_url: "/demo/demo-avatar.mp4",
+      });
+      setIsSubmittingVideo(false);
+      return;
+    }
+
     if (config && !renderReady) {
       setErrorMessage(`“${selectedEngine?.name || "数字人"}”链路未就绪，请切换到可用引擎。`);
       return;
@@ -326,6 +378,10 @@ export default function Home() {
   };
 
   const handleGenerateDraft = async () => {
+    if (isDemoMode) {
+      setGeneratedText(buildDemoText(formData));
+      return;
+    }
     await generateText();
   };
 
@@ -427,8 +483,8 @@ export default function Home() {
             </div>
 
             <div className="studio-stage">
-              {portraitPreview ? (
-                <img src={portraitPreview} alt="数字人舞台预览" />
+              {stageImageUrl ? (
+                <img src={stageImageUrl} alt={isDemoMode ? "演示数字人父亲形象" : "数字人舞台预览"} />
               ) : (
                 <div className="stage-empty">
                   <span><ImagePlus className="size-6" /></span>
@@ -436,7 +492,7 @@ export default function Home() {
                   <small>建议正脸、光线均匀、肩部以上构图</small>
                 </div>
               )}
-              <div className="stage-badge"><Radio className="size-3.5" /> {selectedEngine?.name || "智能选择"}</div>
+              <div className="stage-badge"><Radio className="size-3.5" /> {isDemoMode ? "DEMO · READY" : selectedEngine?.name || "智能选择"}</div>
               <div className="stage-caption">
                 <span>TO · {formData.receiver_name || "收件人"}</span>
                 <strong>{generatedText ? "寄语已准备" : "正在等待你的故事"}</strong>
@@ -454,6 +510,29 @@ export default function Home() {
           </div>
 
           <form className="capsule-form" onSubmit={handleCreateCapsule}>
+            <div className="mode-picker" role="radiogroup" aria-label="生成模式">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isDemoMode}
+                className={cn("mode-option", isDemoMode && "mode-option-active")}
+                onClick={() => { setIsDemoMode(true); setJob(null); setErrorMessage(""); }}
+              >
+                <span>现场演示</span>
+                <small>约 2 秒 · 保证可播放</small>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!isDemoMode}
+                className={cn("mode-option", !isDemoMode && "mode-option-active")}
+                onClick={() => { setIsDemoMode(false); setJob(null); setErrorMessage(""); }}
+              >
+                <span>真实生成</span>
+                <small>上传真人照片 · 需等待模型推理</small>
+              </button>
+            </div>
+
             <div className="form-title">
               <Heart className="size-4" />
               情感胶囊内容
@@ -502,40 +581,60 @@ export default function Home() {
             </Field>
 
             <Field label="数字人照片">
-              <label className="portrait-uploader">
-                {portraitPreview ? (
-                  <img src={portraitPreview} alt="照片预览" />
-                ) : (
-                  <span><ImagePlus className="size-5" /></span>
-                )}
-                <div>
-                  <strong>{portraitFile ? portraitFile.name : "上传正脸照片"}</strong>
-                  <small>用于真实口型驱动，JPG / PNG，12MB 以内</small>
+              {isDemoMode ? (
+                <div className="portrait-uploader demo-portrait">
+                  <img src="/demo/avatar-father.png" alt="内置演示人物" />
+                  <div>
+                    <strong>内置演示人物 · 父亲</strong>
+                    <small>虚构人物，仅用于答辩演示；成片由本项目 SadTalker 实际生成</small>
+                  </div>
+                  <CheckCircle2 className="demo-ready-icon size-5" />
                 </div>
-                <input type="file" accept="image/png,image/jpeg" onChange={(event) => handlePortraitChange(event.target.files?.[0] ?? null)} />
-              </label>
+              ) : (
+                <label className="portrait-uploader">
+                  {portraitPreview ? (
+                    <img src={portraitPreview} alt="照片预览" />
+                  ) : (
+                    <span><ImagePlus className="size-5" /></span>
+                  )}
+                  <div>
+                    <strong>{portraitFile ? portraitFile.name : "上传正脸照片"}</strong>
+                    <small>必须为清晰真人正脸，JPG / PNG，12MB 以内</small>
+                  </div>
+                  <input type="file" accept="image/png,image/jpeg" onChange={(event) => handlePortraitChange(event.target.files?.[0] ?? null)} />
+                </label>
+              )}
             </Field>
 
             <Field label="数字人引擎">
-              <div className="engine-row">
-                {(config?.available_engines || []).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!item.ready && item.id !== "auto"}
-                    className={cn("engine-chip", engine === item.id && "engine-chip-active")}
-                    onClick={() => setEngine(item.id)}
-                    title={item.description}
-                  >
-                    <span>{item.name}</span>
-                    <small>{item.ready ? "READY" : "待安装"}</small>
-                  </button>
-                ))}
-              </div>
-              <small className="field-note">{selectedEngine?.description || "系统会选择当前可用的最佳口型引擎。"}</small>
+              {isDemoMode ? (
+                <div className="demo-engine-proof">
+                  <div><span>SadTalker</span><small>REAL OUTPUT</small></div>
+                  <p>演示模式调用已经由当前机器真实生成并验证的 MP4，现场无需等待模型推理。</p>
+                </div>
+              ) : (
+                <>
+                  <div className="engine-row">
+                    {(config?.available_engines || []).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={!item.ready && item.id !== "auto"}
+                        className={cn("engine-chip", engine === item.id && "engine-chip-active")}
+                        onClick={() => setEngine(item.id)}
+                        title={item.description}
+                      >
+                        <span>{item.name}</span>
+                        <small>{item.ready ? "READY" : "待安装"}</small>
+                      </button>
+                    ))}
+                  </div>
+                  <small className="field-note">{selectedEngine?.description || "系统会选择当前可用的最佳口型引擎。"}</small>
+                </>
+              )}
             </Field>
 
-            <Field label="声音档案（可选）">
+            {!isDemoMode && <Field label="声音档案（可选）">
               <div className="voice-lab">
                 <select value={voiceProfileId} onChange={(event) => setVoiceProfileId(event.target.value)} className="capsule-input">
                   <option value="">使用系统声线 · {voice}</option>
@@ -550,9 +649,9 @@ export default function Home() {
                 </label>
               </div>
               <small className="field-note">上传 10–60 秒清晰人声；安装 Chatterbox 后会零样本克隆，否则自动使用系统声线。</small>
-            </Field>
+            </Field>}
 
-            <details className="advanced-settings">
+            {!isDemoMode && <details className="advanced-settings">
               <summary>数字人参数</summary>
               <div className="advanced-grid">
                 <Field label="声线">
@@ -582,7 +681,7 @@ export default function Home() {
                   <span />
                 </button>
               </div>
-            </details>
+            </details>}
 
             {errorMessage && <Notice>{errorMessage}</Notice>}
 
@@ -593,10 +692,10 @@ export default function Home() {
               </button>
               <button type="submit" className="submit-action" disabled={isSubmittingVideo}>
                 {isSubmittingVideo ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
-                生成专属数字人
+                {isDemoMode ? "开始现场演示" : "生成专属数字人"}
               </button>
             </div>
-            <p className="form-footnote">提交后系统将真实生成语音，并用照片与音频驱动数字人视频。</p>
+            <p className="form-footnote">{isDemoMode ? "演示模式播放本机 SadTalker 的真实预生成结果；切换“真实生成”可上传照片重新推理。" : "提交后系统将真实生成语音，并用照片与音频驱动数字人视频。"}</p>
           </form>
         </section>
       )}
@@ -628,6 +727,7 @@ export default function Home() {
                 <span>TO · {formData.receiver_name}</span>
                 <strong>来自 {formData.sender_name} 的一段话</strong>
               </div>
+              {job?.demo && <span className="demo-watermark">DEMO · SADTALKER 实际成片</span>}
             </div>
 
             {job && (
@@ -648,7 +748,7 @@ export default function Home() {
             transition={{ duration: 0.45, delay: 0.08 }}
           >
             <div className="section-kicker">数字人寄语</div>
-            <h2>{job?.status === "completed" ? "这段记忆，已经可以被看见" : "正在把声音变成一段影像"}</h2>
+            <h2>{job?.status === "completed" ? (job.demo ? "演示链路已跑通，可以直接播放" : "这段记忆，已经可以被看见") : "正在把声音变成一段影像"}</h2>
 
             <div className="result-sender">
               <span>{formData.sender_name.slice(0, 1)}</span>
@@ -668,6 +768,8 @@ export default function Home() {
                 <strong>{job.voice_cloned ? "克隆声线已应用" : "系统声线"}</strong>
                 <span>输出</span>
                 <strong>MP4 · {Math.round(job.progress)}%</strong>
+                <span>模式</span>
+                <strong>{job.demo ? "预生成演示" : "实时推理"}</strong>
               </div>
             )}
 
