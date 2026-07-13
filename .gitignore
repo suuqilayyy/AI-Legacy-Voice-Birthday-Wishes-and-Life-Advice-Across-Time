@@ -1,1 +1,8 @@
 .env.local
+generated/
+third_party/
+*.mp4
+*.mp3
+__pycache__/
+.venv/
+node_modules/

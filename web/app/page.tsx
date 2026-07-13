@@ -1,576 +1,715 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import type { FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
 import {
-  Mic,
-  Shield,
-  FastForward,
-  Play,
-  RefreshCw,
-  Sparkles,
-  Send,
+  AlertCircle,
+  CheckCircle2,
+  Clock3,
+  Download,
   Heart,
-  Clock,
-  Lock,
+  ImagePlus,
+  Loader2,
+  LockKeyhole,
+  Mic2,
+  Play,
+  Radio,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Video,
+  Wand2,
 } from "lucide-react";
 
-const tones = ["温暖", "庄重", "幽默", "自豪"];
+import { cn } from "@/lib/utils";
 
-const buildDemoText = (data: {
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://127.0.0.1:8001";
+
+const tones = ["温暖", "庄重", "幽默", "自豪"];
+const occasions = ["18岁成人礼", "大学毕业典礼", "结婚纪念日", "人生低谷日", "生日祝福", "给未来的一天"];
+const voices = ["alloy", "verse", "nova", "shimmer", "echo", "fable", "onyx"];
+
+type ViewMode = "home" | "compose" | "reveal";
+
+type FormDataState = {
   sender_name: string;
   receiver_name: string;
   occasion: string;
+  tone: string;
   core_memories: string;
-}) => {
+};
+
+type DigitalHumanConfig = {
+  openai_configured: boolean;
+  sadtalker_ready: boolean;
+  sadtalker_face_weights_ready?: boolean;
+  windows_tts_available?: boolean;
+  ffmpeg_ready?: boolean;
+  tts_provider?: string;
+  text_model: string;
+  default_voice: string;
+  musetalk_ready?: boolean;
+  chatterbox_ready?: boolean;
+  requested_engine?: string;
+  available_engines?: AvatarEngine[];
+  voice_profiles?: VoiceProfile[];
+};
+
+type AvatarEngine = {
+  id: "auto" | "musetalk" | "sadtalker" | "simple";
+  name: string;
+  ready: boolean;
+  description: string;
+};
+
+type VoiceProfile = {
+  id: string;
+  name: string;
+  sample_url: string;
+  clone_ready: boolean;
+};
+
+type RenderJob = {
+  id: string;
+  status: "queued" | "synthesizing" | "rendering" | "completed" | "failed";
+  stage: string;
+  progress: number;
+  source_image_url?: string;
+  audio_url?: string | null;
+  video_url?: string | null;
+  error?: string | null;
+  logs?: string[];
+  requested_engine?: string;
+  active_engine?: string;
+  voice_cloned?: boolean;
+  voice_fallback_reason?: string | null;
+  engine_fallback_reason?: string | null;
+};
+
+const statusLabels: Record<RenderJob["status"], string> = {
+  queued: "等待生成",
+  synthesizing: "正在生成声音",
+  rendering: "正在生成数字人",
+  completed: "已生成",
+  failed: "生成失败",
+};
+
+const buildFallbackText = (data: FormDataState) => {
   const memory = data.core_memories || "那些一起仰望星空的夜晚";
-  return `亲爱的${data.receiver_name}：\n\n当你读到这段文字时，应该正站在${data.occasion}的门槛上。还记得${memory}吗？无论未来多远，我都希望你带着温柔和勇气继续前行。\n\n永远爱你的，\n${data.sender_name}`;
+  return `亲爱的${data.receiver_name}：\n\n当你走到${data.occasion}这一天，请记得${memory}。我希望你知道，真正重要的不是每一次都赢，而是还能温柔、诚实、勇敢地往前走。\n\n永远爱你的，\n${data.sender_name}`;
 };
 
 export default function Home() {
-  const [view, setView] = useState<"landing" | "form" | "loading" | "wow">(
-    "landing",
-  );
-  const [formData, setFormData] = useState({
+  const [view, setView] = useState<ViewMode>("home");
+  const [formData, setFormData] = useState<FormDataState>({
     sender_name: "爸爸",
     receiver_name: "小周",
     occasion: "18岁成人礼",
     tone: "温暖",
     core_memories: "",
   });
-  const [loadingText, setLoadingText] = useState("正在生成情感文字…");
+  const [config, setConfig] = useState<DigitalHumanConfig | null>(null);
+  const [portraitFile, setPortraitFile] = useState<File | null>(null);
+  const [portraitPreview, setPortraitPreview] = useState("");
   const [generatedText, setGeneratedText] = useState("");
+  const [job, setJob] = useState<RenderJob | null>(null);
+  const [isGeneratingText, setIsGeneratingText] = useState(false);
+  const [isSubmittingVideo, setIsSubmittingVideo] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const [isDemo, setIsDemo] = useState(false);
+  const [voice, setVoice] = useState("alloy");
+  const [engine, setEngine] = useState<AvatarEngine["id"]>("auto");
+  const [voiceProfiles, setVoiceProfiles] = useState<VoiceProfile[]>([]);
+  const [voiceProfileId, setVoiceProfileId] = useState("");
+  const [isUploadingVoice, setIsUploadingVoice] = useState(false);
+  const [poseStyle, setPoseStyle] = useState(0);
+  const [expressionScale, setExpressionScale] = useState(1);
+  const [preprocess, setPreprocess] = useState("full");
+  const [still, setStill] = useState(true);
+  const [enhancer] = useState(false);
+  const [size] = useState(256);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const displayText = generatedText || buildDemoText(formData);
+  const previewText = generatedText || buildFallbackText(formData);
+  const videoUrl = job?.video_url ? `${API_BASE}${job.video_url}` : "";
+  const audioUrl = job?.audio_url ? `${API_BASE}${job.audio_url}` : "";
+  const sourceImageUrl = job?.source_image_url ? `${API_BASE}${job.source_image_url}` : portraitPreview;
+  const displayEngine = job?.active_engine || (job?.status === "completed" ? "sadtalker" : engine);
+  const ttsReady = Boolean(config?.windows_tts_available || config?.openai_configured);
+  const selectedEngine = config?.available_engines?.find((item) => item.id === engine);
+  const renderReady = Boolean(ttsReady && (selectedEngine?.ready ?? config?.sadtalker_ready));
 
-  const handleStart = () => {
-    setIsDemo(false);
-    setView("form");
+  const steps = useMemo(
+    () => [
+      { label: "寄语", done: Boolean(generatedText), active: isGeneratingText },
+      { label: "声音", done: Boolean(job?.audio_url), active: job?.status === "synthesizing" },
+      { label: "口型", done: job?.status === "completed", active: job?.status === "rendering" },
+      { label: "成片", done: job?.status === "completed", active: isSubmittingVideo || job?.status === "queued" },
+    ],
+    [generatedText, isGeneratingText, isSubmittingVideo, job],
+  );
+
+  const updateForm = (patch: Partial<FormDataState>) => {
+    setFormData((current) => ({ ...current, ...patch }));
   };
 
-  const handleDemo = () => {
-    setIsDemo(true);
-    setGeneratedText(buildDemoText(formData));
-    setView("loading");
-  };
+  useEffect(() => {
+    fetch(`${API_BASE}/api/v1/digital_human/config`)
+      .then((res) => res.json())
+      .then((raw) => {
+        if (raw.status === "success") {
+          setConfig(raw.data);
+          setVoice(raw.data.default_voice || "alloy");
+          setEngine((raw.data.requested_engine || "auto") as AvatarEngine["id"]);
+          setVoiceProfiles(raw.data.voice_profiles || []);
+        }
+      })
+      .catch(() => setConfig(null));
+  }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsDemo(false);
-    setView("loading");
+  useEffect(() => {
+    if (!portraitFile) {
+      setPortraitPreview("");
+      return;
+    }
+
+    const url = URL.createObjectURL(portraitFile);
+    setPortraitPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [portraitFile]);
+
+  useEffect(() => {
+    if (!job || job.status === "completed" || job.status === "failed") {
+      return;
+    }
+
+    const wsBase = API_BASE.replace(/^http/, "ws");
+    let socket: WebSocket | null = null;
+    try {
+      socket = new WebSocket(`${wsBase}/ws/digital-human/${job.id}`);
+      socket.onmessage = (event) => {
+        const raw = JSON.parse(event.data);
+        if (raw.status === "success") setJob(raw.data);
+      };
+    } catch {
+      socket = null;
+    }
+    const timer = window.setInterval(async () => {
+      try {
+        const res = await fetch(`${API_BASE}/api/v1/digital_human/jobs/${job.id}`);
+        const raw = await res.json();
+        if (raw.status === "success") {
+          setJob(raw.data);
+        }
+      } catch {
+        setErrorMessage("无法刷新数字人任务状态。");
+      }
+    }, 1800);
+
+    return () => {
+      window.clearInterval(timer);
+      socket?.close();
+    };
+  }, [job]);
+
+  const uploadVoiceProfile = async (file: File | null) => {
+    if (!file) return;
+    setIsUploadingVoice(true);
     setErrorMessage("");
+    const body = new FormData();
+    body.append("sample", file);
+    body.append("name", file.name.replace(/\.[^.]+$/, "") || "家人声线");
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/voice_profiles`, { method: "POST", body });
+      const raw = await res.json();
+      if (!res.ok || raw.status !== "success") throw new Error(raw.detail || "声音样本保存失败");
+      setVoiceProfiles((items) => [raw.data, ...items]);
+      setVoiceProfileId(raw.data.id);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "声音样本保存失败");
+    } finally {
+      setIsUploadingVoice(false);
+    }
+  };
+
+  const generateText = async () => {
+    setErrorMessage("");
+    setIsGeneratingText(true);
 
     try {
-      const res = await fetch("http://localhost:8000/api/v1/generate_blessing", {
+      const res = await fetch(`${API_BASE}/api/v1/generate_blessing`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
-
-      if (!res.ok) {
-        throw new Error("API request failed");
-      }
-
       const raw = await res.json();
-      if (raw.status !== "success") {
-        throw new Error(raw.detail || "Generation failed");
+
+      if (!res.ok || raw.status !== "success") {
+        throw new Error(raw.detail || "文案生成失败");
       }
 
-      setGeneratedText(raw.data.generated_text);
-    } catch (err: any) {
-      console.error(err);
-      setErrorMessage(
-        "生成失败，请检查后端服务与 API 密钥。已为你展示示例文本。",
-      );
-      setGeneratedText(buildDemoText(formData));
+      const text = raw.data.generated_text as string;
+      setGeneratedText(text);
+      return text;
+    } catch (error) {
+      const fallback = buildFallbackText(formData);
+      setGeneratedText(fallback);
+      setErrorMessage(error instanceof Error ? error.message : "文案生成失败，已写入本地草稿。");
+      return fallback;
+    } finally {
+      setIsGeneratingText(false);
     }
   };
 
-  useEffect(() => {
-    if (view === "loading") {
-      const timer1 = setTimeout(() => {
-        setLoadingText("正在进行端到端加密…");
-      }, 1600);
-      const timer2 = setTimeout(() => {
-        setLoadingText("已封存至记忆胶囊");
-      }, 3200);
-      return () => {
-        clearTimeout(timer1);
-        clearTimeout(timer2);
-      };
-    }
-    setLoadingText("正在生成情感文字…");
-  }, [view]);
+  const handlePortraitChange = (file: File | null) => {
+    setPortraitFile(file);
+    setJob(null);
+    setErrorMessage("");
+  };
 
-  const handlePlayVoice = () => {
-    if (!window.speechSynthesis) {
-      alert("当前浏览器不支持语音合成功能");
+  const handleCreateCapsule = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setErrorMessage("");
+
+    if (config && !renderReady) {
+      setErrorMessage(`“${selectedEngine?.name || "数字人"}”链路未就绪，请切换到可用引擎。`);
       return;
     }
-    const utterance = new SpeechSynthesisUtterance(displayText);
+
+    if (!portraitFile) {
+      setErrorMessage("请上传一张正脸照片，数字人视频需要照片作为驱动对象。");
+      return;
+    }
+
+    let text = generatedText.trim();
+    if (!text) {
+      text = await generateText();
+    }
+
+    const body = new FormData();
+    body.append("portrait", portraitFile);
+    body.append("text", text);
+    body.append("voice", voice);
+    body.append("engine", engine);
+    if (voiceProfileId) body.append("voice_profile_id", voiceProfileId);
+    body.append("language", "zh");
+    body.append("pose_style", String(poseStyle));
+    body.append("expression_scale", String(expressionScale));
+    body.append("preprocess", preprocess);
+    body.append("still", String(still));
+    body.append("enhancer", String(enhancer));
+    body.append("size", String(size));
+
+    setIsSubmittingVideo(true);
+    setJob(null);
+    setView("reveal");
+
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/digital_human/render`, {
+        method: "POST",
+        body,
+      });
+      const raw = await res.json();
+
+      if (!res.ok || raw.status !== "success") {
+        throw new Error(raw.detail || "数字人任务创建失败");
+      }
+
+      setJob(raw.data);
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "数字人任务创建失败。");
+      setView("compose");
+    } finally {
+      setIsSubmittingVideo(false);
+    }
+  };
+
+  const handleGenerateDraft = async () => {
+    await generateText();
+  };
+
+  const handlePlay = () => {
+    if (audioRef.current && audioUrl) {
+      audioRef.current.play();
+      return;
+    }
+
+    if (!window.speechSynthesis) {
+      setErrorMessage("当前浏览器不支持语音播放。");
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(previewText);
     utterance.lang = "zh-CN";
     utterance.rate = 0.92;
-    utterance.pitch = 1.0;
     window.speechSynthesis.speak(utterance);
   };
 
-  const handleReset = () => {
+  const resetReveal = () => {
     window.speechSynthesis?.cancel();
-    setGeneratedText("");
+    setJob(null);
+    setView("compose");
     setErrorMessage("");
-    setIsDemo(false);
-    setView("landing");
   };
 
-  const containerVariants = {
-    hidden: { opacity: 0, y: 24 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.6, ease: "easeOut" },
-    },
-    exit: {
-      opacity: 0,
-      y: -16,
-      transition: { duration: 0.4, ease: "easeIn" },
-    },
-  };
-
-  const heroVariants = {
-    hidden: { opacity: 0 },
-    visible: {
-      opacity: 1,
-      transition: { staggerChildren: 0.12 },
-    },
-  };
-
-  const fadeUp = {
-    hidden: { opacity: 0, y: 28 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: { duration: 0.6, ease: "easeOut" },
-    },
+  const openCompose = () => {
+    setJob(null);
+    setView("compose");
+    setErrorMessage("");
   };
 
   return (
-    <main className="relative min-h-screen overflow-hidden text-slate-900 selection:bg-[#f2d8b6] selection:text-slate-900">
-      <div className="absolute inset-0">
-        <motion.div
-          animate={{ y: [0, -20, 0], x: [0, 10, 0] }}
-          transition={{ duration: 12, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute -top-48 right-[-10%] h-[520px] w-[520px] rounded-full bg-[radial-gradient(circle_at_center,_rgba(196,122,44,0.25),_transparent_60%)] blur-3xl"
-        />
-        <motion.div
-          animate={{ y: [0, 24, 0], x: [0, -12, 0] }}
-          transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute -bottom-56 left-[-15%] h-[560px] w-[560px] rounded-full bg-[radial-gradient(circle_at_center,_rgba(15,23,42,0.18),_transparent_60%)] blur-3xl"
-        />
-        <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(15,23,42,0.06)_1px,transparent_1px),linear-gradient(rgba(15,23,42,0.06)_1px,transparent_1px)] bg-[size:120px_120px] opacity-25" />
-        <div className="absolute inset-0 grain opacity-40" />
-      </div>
+    <main className="legacy-shell">
+      <div className="legacy-noise" />
 
-      <div className="relative z-10 flex min-h-screen items-center justify-center px-6 py-12">
-        <AnimatePresence mode="wait">
-          {view === "landing" && (
-            <motion.section
-              key="landing"
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-              className="w-full max-w-6xl"
-            >
-              <motion.div
-                variants={heroVariants}
-                initial="hidden"
-                animate="visible"
-                className="grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]"
-              >
-                <div className="space-y-8">
-                  <motion.div
-                    variants={fadeUp}
-                    className="inline-flex items-center gap-3 rounded-full border border-white/80 bg-white/70 px-4 py-2 text-[11px] tracking-[0.28em] text-slate-500 shadow-sm"
-                  >
-                    <span className="h-2 w-2 rounded-full bg-[#c47a2c]" />
-                    AI 遗音 · EternalBond
-                  </motion.div>
-                  <motion.h1
-                    variants={fadeUp}
-                    className="font-display text-4xl leading-tight text-slate-900 md:text-6xl"
-                  >
-                    把爱留给
-                    <span className="text-[#c47a2c]">未来某一天</span>
-                  </motion.h1>
-                  <motion.p
-                    variants={fadeUp}
-                    className="max-w-xl text-lg text-slate-600"
-                  >
-                    为家人预留一段语音与文字，让它在他们最需要你的时刻准时抵达。
-                  </motion.p>
-                  <motion.div
-                    variants={fadeUp}
-                    className="flex flex-col gap-3 sm:flex-row"
-                  >
-                    <button
-                      onClick={handleStart}
-                      className="group relative inline-flex items-center justify-center gap-2 rounded-full bg-slate-900 px-7 py-3 text-sm font-semibold text-white shadow-[0_30px_80px_-40px_rgba(15,23,42,0.9)] transition-all hover:-translate-y-0.5 hover:shadow-[0_30px_90px_-45px_rgba(15,23,42,1)]"
-                    >
-                      <span className="absolute inset-0 rounded-full bg-[linear-gradient(120deg,rgba(196,122,44,0.9),rgba(255,255,255,0))] opacity-0 transition-opacity group-hover:opacity-100" />
-                      <span className="relative flex items-center gap-2">
-                        <Sparkles className="h-4 w-4" />
-                        创建情感胶囊
-                      </span>
-                    </button>
-                    <button
-                      onClick={handleDemo}
-                      className="inline-flex items-center justify-center gap-2 rounded-full border border-slate-200 bg-white/70 px-7 py-3 text-sm font-semibold text-slate-700 transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:bg-white"
-                    >
-                      观看演示
-                    </button>
-                  </motion.div>
-                  <motion.div
-                    variants={fadeUp}
-                    className="flex flex-wrap gap-5 text-sm text-slate-600"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Shield className="h-4 w-4 text-[#c47a2c]" />
-                      端到端加密
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-[#c47a2c]" />
-                      定时触达
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Mic className="h-4 w-4 text-[#c47a2c]" />
-                      语音合成
-                    </div>
-                  </motion.div>
-                </div>
+      {view === "home" && (
+        <section className="legacy-hero">
+          <div className="hero-copy">
+            <div className="brand-pill">
+              <span />
+              AI 遗音 · EternalBond
+            </div>
+            <h1>
+              把爱留给<span>未来某一天</span>
+            </h1>
+            <p className="hero-subtitle">为家人留下一段可播放的声音与影像，让爱在未来某个时刻被重新听见。</p>
+            <div className="hero-actions">
+              <button type="button" className="primary-action" onClick={openCompose}>
+                <Wand2 className="size-4" />
+                进入数字人工作台
+              </button>
+            </div>
+            <div className="hero-proof">
+              <span><LockKeyhole className="size-3.5" />本地任务存储</span>
+              <span><Clock3 className="size-3.5" />未来场景设定</span>
+              <span><Mic2 className="size-3.5" />语音合成</span>
+              <span><Video className="size-3.5" />数字人视频</span>
+            </div>
+          </div>
 
-                <motion.div variants={fadeUp} className="relative">
-                  <motion.div
-                    animate={{ y: [0, -10, 0] }}
-                    transition={{ duration: 6, repeat: Infinity, ease: "easeInOut" }}
-                    className="absolute -top-6 right-0 h-24 w-24 rounded-full bg-[#c47a2c]/20 blur-2xl"
-                  />
-                  <motion.div
-                    animate={{ y: [0, 12, 0] }}
-                    transition={{ duration: 8, repeat: Infinity, ease: "easeInOut" }}
-                    className="absolute -bottom-10 left-0 h-32 w-32 rounded-full bg-slate-900/10 blur-2xl"
-                  />
-                  <motion.div
-                    animate={{ y: [0, -8, 0] }}
-                    transition={{ duration: 7, repeat: Infinity, ease: "easeInOut" }}
-                    className="relative rounded-[36px] border border-white/80 bg-white/70 p-8 backdrop-blur-2xl shadow-[0_40px_120px_-60px_rgba(15,23,42,0.55)]"
-                  >
-                    <div className="flex items-center justify-between text-[11px] tracking-[0.22em] text-slate-500">
-                      <span>MEMORY CAPSULE</span>
-                      <span className="flex items-center gap-1 text-[10px] tracking-normal">
-                        <Lock className="h-3 w-3" />
-                        已加密
-                      </span>
-                    </div>
-                    <div className="mt-6 space-y-2">
-                      <p className="text-xs uppercase tracking-[0.2em] text-slate-400">
-                        触发时刻
-                      </p>
-                      <h3 className="font-display text-3xl text-slate-900">
-                        {formData.occasion}
-                      </h3>
-                    </div>
-                    <div className="mt-6 space-y-4">
-                      <div className="flex items-center gap-3">
-                        <div className="grid h-10 w-10 place-items-center rounded-full bg-slate-900 text-sm font-semibold text-white">
-                          {formData.sender_name.slice(0, 1) || "你"}
-                        </div>
-                        <div>
-                          <p className="text-sm text-slate-800">
-                            来自 {formData.sender_name}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            收件人 {formData.receiver_name}
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-sm leading-relaxed text-slate-600">
-                        “
-                        {formData.core_memories ||
-                          "那年夏天，我们一起仰望星空的时刻。"}
-                        ”
-                      </p>
-                    </div>
-                    <div className="mt-8 flex items-center justify-between text-xs text-slate-500">
-                      <span>语气：{formData.tone}</span>
-                      <span>语音可播放</span>
-                    </div>
-                  </motion.div>
-                </motion.div>
-              </motion.div>
-            </motion.section>
-          )}
-
-          {view === "form" && (
-            <motion.section
-              key="form"
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-              className="w-full max-w-6xl"
-            >
-              <div className="grid items-start gap-10 lg:grid-cols-[0.9fr_1.1fr]">
-                <div className="space-y-6">
-                  <div className="flex items-center gap-3 text-xs uppercase tracking-[0.3em] text-slate-500">
-                    <span className="h-px w-10 bg-slate-300" />
-                    封存记忆
-                  </div>
-                  <h2 className="font-display text-3xl text-slate-900 md:text-4xl">
-                    封存一段情感记忆
-                  </h2>
-                  <p className="max-w-md text-base leading-relaxed text-slate-600">
-                    选择触发时刻与语气，让它在最重要的那一天抵达。
-                  </p>
-                  <div className="space-y-3 text-sm text-slate-600">
-                    <div className="flex items-center gap-2">
-                      <Shield className="h-4 w-4 text-[#c47a2c]" />
-                      数据端到端加密，只有收件人可读
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-[#c47a2c]" />
-                      支持自定义触发时刻
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Mic className="h-4 w-4 text-[#c47a2c]" />
-                      文字可一键生成语音
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-[32px] border border-white/80 bg-white/80 p-8 backdrop-blur-2xl shadow-[0_30px_90px_-60px_rgba(15,23,42,0.6)]">
-                  <h3 className="flex items-center gap-2 text-xl font-semibold text-slate-900">
-                    <Heart className="h-5 w-5 text-[#c47a2c]" />
-                    情感胶囊内容
-                  </h3>
-                  <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-                    <div>
-                      <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        发送者姓名
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={formData.sender_name}
-                        onChange={(e) =>
-                          setFormData({ ...formData, sender_name: e.target.value })
-                        }
-                        className="w-full rounded-2xl border border-slate-200/70 bg-white/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:outline-none focus:ring-2 focus:ring-[#c47a2c]/30"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        接收者姓名
-                      </label>
-                      <input
-                        required
-                        type="text"
-                        value={formData.receiver_name}
-                        onChange={(e) =>
-                          setFormData({
-                            ...formData,
-                            receiver_name: e.target.value,
-                          })
-                        }
-                        className="w-full rounded-2xl border border-slate-200/70 bg-white/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:outline-none focus:ring-2 focus:ring-[#c47a2c]/30"
-                        placeholder="例如：小周"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        触发时刻
-                      </label>
-                      <div className="relative">
-                        <Clock className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                        <select
-                          value={formData.occasion}
-                          onChange={(e) =>
-                            setFormData({ ...formData, occasion: e.target.value })
-                          }
-                          className="w-full appearance-none rounded-2xl border border-slate-200/70 bg-white/70 py-3 pl-10 pr-4 text-sm text-slate-900 transition focus:outline-none focus:ring-2 focus:ring-[#c47a2c]/30"
-                        >
-                          <option>18岁成人礼</option>
-                          <option>大学毕业典礼</option>
-                          <option>结婚纪念日</option>
-                          <option>人生低谷日</option>
-                        </select>
-                      </div>
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        情感语气
-                      </label>
-                      <div className="flex flex-wrap gap-2">
-                        {tones.map((tone) => (
-                          <button
-                            key={tone}
-                            type="button"
-                            onClick={() => setFormData({ ...formData, tone })}
-                            className={`rounded-full px-4 py-2 text-xs font-semibold transition ${
-                              formData.tone === tone
-                                ? "bg-slate-900 text-white shadow"
-                                : "border border-slate-200 bg-white/60 text-slate-600 hover:bg-white"
-                            }`}
-                          >
-                            {tone}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div>
-                      <label className="mb-2 block text-sm font-semibold text-slate-700">
-                        想说的话
-                      </label>
-                      <textarea
-                        required
-                        value={formData.core_memories}
-                        onChange={(e) =>
-                          setFormData({ ...formData, core_memories: e.target.value })
-                        }
-                        className="h-32 w-full resize-none rounded-2xl border border-slate-200/70 bg-white/70 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition focus:outline-none focus:ring-2 focus:ring-[#c47a2c]/30"
-                        placeholder="分享一个你们共同的难忘瞬间…"
-                      />
-                    </div>
-                    <button
-                      type="submit"
-                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-slate-900 px-6 py-4 text-sm font-semibold text-white shadow-[0_20px_60px_-35px_rgba(15,23,42,0.9)] transition hover:-translate-y-0.5"
-                    >
-                      <Send className="h-4 w-4" />
-                      生成专属情感资产
-                    </button>
-                    <p className="text-xs text-slate-500">
-                      提交后系统将自动封存并在指定时刻触达收件人。
-                    </p>
-                  </form>
-                </div>
+          <motion.div
+            className="memory-card-preview"
+            initial={{ opacity: 0, y: 18 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55 }}
+          >
+            <div className="memory-card-top">
+              <span>MEMORY CAPSULE</span>
+              <span>私密胶囊</span>
+            </div>
+            <p className="memory-label">触发时刻</p>
+            <h2>{formData.occasion}</h2>
+            <div className="sender-row">
+              <span>{formData.sender_name.slice(0, 1)}</span>
+              <div>
+                <strong>来自 {formData.sender_name}</strong>
+                <small>收件人 {formData.receiver_name}</small>
               </div>
-            </motion.section>
-          )}
+            </div>
+            <p className="memory-quote">“那年夏天，我们一起仰望星空的时刻。”</p>
+            <div className="memory-card-bottom">
+              <span>语气 · {formData.tone}</span>
+              <span>语音可播放</span>
+            </div>
+          </motion.div>
+        </section>
+      )}
 
-          {view === "loading" && (
-            <motion.section
-              key="loading"
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-              className="flex flex-col items-center justify-center text-center"
-            >
-              <motion.div
-                animate={{ rotate: 360 }}
-                transition={{ duration: 12, repeat: Infinity, ease: "linear" }}
-                className="mb-8"
-              >
-                <div className="relative grid h-28 w-28 place-items-center rounded-full border border-white/80 bg-white/70 shadow-[0_30px_80px_-50px_rgba(15,23,42,0.6)] backdrop-blur-2xl">
-                  <Shield className="h-10 w-10 text-slate-900" />
-                </div>
-              </motion.div>
-              <motion.p
-                key={loadingText}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="text-lg font-medium text-slate-700"
-              >
-                {loadingText}
-              </motion.p>
-              <div className="mt-6 h-1 w-40 overflow-hidden rounded-full bg-slate-200/70">
-                <motion.div
-                  className="h-full w-1/2 rounded-full bg-[#c47a2c]"
-                  animate={{ x: ["-40%", "120%"] }}
-                  transition={{ duration: 1.8, repeat: Infinity, ease: "easeInOut" }}
-                />
-              </div>
-              {loadingText === "已封存至记忆胶囊" && (
-                <motion.button
-                  initial={{ opacity: 0, scale: 0.96 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ delay: 0.4 }}
-                  onClick={() => setView("wow")}
-                  className="mt-10 flex items-center gap-2 rounded-full bg-[#c47a2c] px-6 py-3 text-sm font-semibold text-white shadow-[0_20px_60px_-35px_rgba(196,122,44,0.8)] transition hover:-translate-y-0.5"
-                >
-                  快进到未来
-                  <FastForward className="h-4 w-4" />
-                </motion.button>
-              )}
-            </motion.section>
-          )}
+      {view === "compose" && (
+        <section className="compose-screen">
+          <div className="compose-copy">
+            <div className="studio-heading">
+              <div className="section-kicker">AVATAR STUDIO</div>
+              <h2>让一张照片，替你把话说完</h2>
+              <p>文案、声音与人物口型在同一条生成链路里完成。</p>
+            </div>
 
-          {view === "wow" && (
-            <motion.section
-              key="wow"
-              variants={containerVariants}
-              initial="hidden"
-              animate="visible"
-              exit="exit"
-              className="w-full max-w-md"
-            >
-              {errorMessage && (
-                <div className="mb-4 rounded-2xl border border-red-200 bg-red-50/90 p-3 text-xs text-red-700 shadow">
-                  {errorMessage}
+            <div className="studio-stage">
+              {portraitPreview ? (
+                <img src={portraitPreview} alt="数字人舞台预览" />
+              ) : (
+                <div className="stage-empty">
+                  <span><ImagePlus className="size-6" /></span>
+                  <strong>等待人物照片</strong>
+                  <small>建议正脸、光线均匀、肩部以上构图</small>
                 </div>
               )}
-              <div className="relative overflow-hidden rounded-[2.8rem] border border-white/10 bg-[#0b0f14] p-6 shadow-[0_40px_120px_-60px_rgba(2,6,23,0.8)]">
-                <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(196,122,44,0.18),_transparent_55%)]" />
-                <div className="relative z-10 flex h-[600px] flex-col pt-10">
-                  <div className="text-center">
-                    <p className="text-[10px] uppercase tracking-[0.35em] text-slate-400">
-                      EternalBond
-                    </p>
-                    <h3 className="font-display text-5xl text-white">09:41</h3>
-                    <p className="mt-2 text-sm text-slate-300">
-                      收到一条来自未来的消息
-                    </p>
-                  </div>
-
-                  <div className="mt-8 flex-1 rounded-[26px] border border-white/10 bg-white/10 p-5 backdrop-blur-xl">
-                    <div className="mb-4 flex items-center gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#c47a2c] text-sm font-bold text-white">
-                        {formData.sender_name.slice(0, 1) || "你"}
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-medium text-white">
-                          来自：{formData.sender_name}
-                        </h4>
-                        <p className="text-xs text-slate-400">刚刚</p>
-                      </div>
-                    </div>
-                    <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-200">
-                      {displayText}
-                    </p>
-                  </div>
-
-                  <div className="mt-6 flex gap-3">
-                    <button
-                      onClick={handlePlayVoice}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-full bg-white px-4 py-3 text-sm font-semibold text-slate-900 shadow-[0_20px_60px_-40px_rgba(255,255,255,0.6)] transition hover:-translate-y-0.5"
-                    >
-                      <Play className="h-4 w-4 fill-slate-900" />
-                      播放语音
-                    </button>
-                    <button
-                      onClick={handleReset}
-                      className="flex h-12 w-12 items-center justify-center rounded-full border border-white/20 bg-white/10 text-white transition hover:bg-white/20"
-                    >
-                      <RefreshCw className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
+              <div className="stage-badge"><Radio className="size-3.5" /> {selectedEngine?.name || "智能选择"}</div>
+              <div className="stage-caption">
+                <span>TO · {formData.receiver_name || "收件人"}</span>
+                <strong>{generatedText ? "寄语已准备" : "正在等待你的故事"}</strong>
               </div>
-            </motion.section>
-          )}
-        </AnimatePresence>
-      </div>
+            </div>
+
+            <div className="pipeline-strip">
+              {steps.map((step, index) => (
+                <div key={step.label} className={cn(step.done && "is-done", step.active && "is-active")}>
+                  <span>{step.done ? <CheckCircle2 className="size-3.5" /> : String(index + 1).padStart(2, "0")}</span>
+                  <small>{step.label}</small>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <form className="capsule-form" onSubmit={handleCreateCapsule}>
+            <div className="form-title">
+              <Heart className="size-4" />
+              情感胶囊内容
+            </div>
+
+            <div className="form-grid">
+              <Field label="发送者姓名">
+                <input required value={formData.sender_name} onChange={(event) => updateForm({ sender_name: event.target.value })} className="capsule-input" />
+              </Field>
+              <Field label="接收者姓名">
+                <input required value={formData.receiver_name} onChange={(event) => updateForm({ receiver_name: event.target.value })} className="capsule-input" />
+              </Field>
+            </div>
+
+            <Field label="触发时刻">
+              <select value={formData.occasion} onChange={(event) => updateForm({ occasion: event.target.value })} className="capsule-input">
+                {occasions.map((item) => (
+                  <option key={item}>{item}</option>
+                ))}
+              </select>
+            </Field>
+
+            <Field label="情感语气">
+              <div className="tone-row">
+                {tones.map((tone) => (
+                  <button
+                    key={tone}
+                    type="button"
+                    onClick={() => updateForm({ tone })}
+                    className={cn("tone-chip", formData.tone === tone && "tone-chip-active")}
+                  >
+                    {tone}
+                  </button>
+                ))}
+              </div>
+            </Field>
+
+            <Field label="想说的话">
+              <textarea
+                required
+                value={formData.core_memories}
+                onChange={(event) => updateForm({ core_memories: event.target.value })}
+                className="capsule-input capsule-textarea"
+                placeholder="写下一个你们共同的难忘瞬间..."
+              />
+            </Field>
+
+            <Field label="数字人照片">
+              <label className="portrait-uploader">
+                {portraitPreview ? (
+                  <img src={portraitPreview} alt="照片预览" />
+                ) : (
+                  <span><ImagePlus className="size-5" /></span>
+                )}
+                <div>
+                  <strong>{portraitFile ? portraitFile.name : "上传正脸照片"}</strong>
+                  <small>用于真实口型驱动，JPG / PNG，12MB 以内</small>
+                </div>
+                <input type="file" accept="image/png,image/jpeg" onChange={(event) => handlePortraitChange(event.target.files?.[0] ?? null)} />
+              </label>
+            </Field>
+
+            <Field label="数字人引擎">
+              <div className="engine-row">
+                {(config?.available_engines || []).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!item.ready && item.id !== "auto"}
+                    className={cn("engine-chip", engine === item.id && "engine-chip-active")}
+                    onClick={() => setEngine(item.id)}
+                    title={item.description}
+                  >
+                    <span>{item.name}</span>
+                    <small>{item.ready ? "READY" : "待安装"}</small>
+                  </button>
+                ))}
+              </div>
+              <small className="field-note">{selectedEngine?.description || "系统会选择当前可用的最佳口型引擎。"}</small>
+            </Field>
+
+            <Field label="声音档案（可选）">
+              <div className="voice-lab">
+                <select value={voiceProfileId} onChange={(event) => setVoiceProfileId(event.target.value)} className="capsule-input">
+                  <option value="">使用系统声线 · {voice}</option>
+                  {voiceProfiles.map((profile) => (
+                    <option key={profile.id} value={profile.id}>{profile.name}{profile.clone_ready ? " · 可克隆" : " · 已保存"}</option>
+                  ))}
+                </select>
+                <label className="voice-upload">
+                  {isUploadingVoice ? <Loader2 className="size-4 animate-spin" /> : <Mic2 className="size-4" />}
+                  录音样本
+                  <input type="file" accept="audio/*" onChange={(event) => uploadVoiceProfile(event.target.files?.[0] ?? null)} />
+                </label>
+              </div>
+              <small className="field-note">上传 10–60 秒清晰人声；安装 Chatterbox 后会零样本克隆，否则自动使用系统声线。</small>
+            </Field>
+
+            <details className="advanced-settings">
+              <summary>数字人参数</summary>
+              <div className="advanced-grid">
+                <Field label="声线">
+                  <select value={voice} onChange={(event) => setVoice(event.target.value)} className="capsule-input">
+                    {voices.map((item) => (
+                      <option key={item}>{item}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="预处理">
+                  <select value={preprocess} onChange={(event) => setPreprocess(event.target.value)} className="capsule-input">
+                    <option value="full">full</option>
+                    <option value="crop">crop</option>
+                    <option value="resize">resize</option>
+                    <option value="extfull">extfull</option>
+                    <option value="extcrop">extcrop</option>
+                  </select>
+                </Field>
+                <Field label="姿态编号">
+                  <input type="number" min={0} max={45} value={poseStyle} onChange={(event) => setPoseStyle(Number(event.target.value))} className="capsule-input" />
+                </Field>
+                <Field label="表情幅度">
+                  <input type="number" min={0.2} max={2.5} step={0.1} value={expressionScale} onChange={(event) => setExpressionScale(Number(event.target.value))} className="capsule-input" />
+                </Field>
+                <button type="button" className={cn("still-toggle", still && "still-toggle-on")} onClick={() => setStill((current) => !current)}>
+                  全图模式
+                  <span />
+                </button>
+              </div>
+            </details>
+
+            {errorMessage && <Notice>{errorMessage}</Notice>}
+
+            <div className="form-actions">
+              <button type="button" className="ghost-action" onClick={handleGenerateDraft} disabled={isGeneratingText}>
+                {isGeneratingText ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
+                先生成寄语
+              </button>
+              <button type="submit" className="submit-action" disabled={isSubmittingVideo}>
+                {isSubmittingVideo ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />}
+                生成专属数字人
+              </button>
+            </div>
+            <p className="form-footnote">提交后系统将真实生成语音，并用照片与音频驱动数字人视频。</p>
+          </form>
+        </section>
+      )}
+
+      {view === "reveal" && (
+        <section className="reveal-screen">
+          <motion.div
+            className="result-visual"
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
+          >
+            <div className="result-visual-head">
+              <span>ETERNALBOND · DIGITAL MEMORY</span>
+              <span>{formData.occasion}</span>
+            </div>
+            <div className="result-media">
+              {videoUrl ? (
+                <video className="human-video" src={videoUrl} poster={sourceImageUrl || undefined} controls preload="metadata" />
+              ) : sourceImageUrl ? (
+                <img className="human-video" src={sourceImageUrl} alt="数字人照片预览" />
+              ) : (
+                <div className="human-placeholder">
+                  {isSubmittingVideo || job ? <Loader2 className="size-8 animate-spin" /> : <Video className="size-8" />}
+                  <span>{job?.stage || "等待数字人成片"}</span>
+                </div>
+              )}
+              <div className="result-media-caption">
+                <span>TO · {formData.receiver_name}</span>
+                <strong>来自 {formData.sender_name} 的一段话</strong>
+              </div>
+            </div>
+
+            {job && (
+              <div className="result-progress">
+                <div>
+                  <span>{statusLabels[job.status]} · {displayEngine.toUpperCase()}</span>
+                  <span>{Math.round(job.progress)}%</span>
+                </div>
+                <i style={{ width: `${job.progress}%` }} />
+              </div>
+            )}
+          </motion.div>
+
+          <motion.div
+            className="result-copy"
+            initial={{ opacity: 0, x: 18 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+          >
+            <div className="section-kicker">数字人寄语</div>
+            <h2>{job?.status === "completed" ? "这段记忆，已经可以被看见" : "正在把声音变成一段影像"}</h2>
+
+            <div className="result-sender">
+              <span>{formData.sender_name.slice(0, 1)}</span>
+              <div>
+                <small>FROM</small>
+                <strong>{formData.sender_name} → {formData.receiver_name}</strong>
+              </div>
+            </div>
+
+            <blockquote className="result-message">{previewText}</blockquote>
+
+            {job?.status === "completed" && (
+              <div className="result-proof">
+                <span>口型引擎</span>
+                <strong>{displayEngine}</strong>
+                <span>声音</span>
+                <strong>{job.voice_cloned ? "克隆声线已应用" : "系统声线"}</strong>
+                <span>输出</span>
+                <strong>MP4 · {Math.round(job.progress)}%</strong>
+              </div>
+            )}
+
+            <div className="result-actions">
+              {videoUrl && (
+                <a className="download-video" href={videoUrl} download>
+                  <Download className="size-4" />
+                  下载成片
+                </a>
+              )}
+              <button type="button" onClick={handlePlay}>
+                <Play className="size-4" />
+                只听声音
+              </button>
+              <button type="button" onClick={resetReveal}>
+                <RefreshCw className="size-4" />
+                重新创作
+              </button>
+            </div>
+            {audioUrl && <audio ref={audioRef} src={audioUrl} controls className="hidden-audio" />}
+            {(errorMessage || job?.error) && <Notice>{errorMessage || job?.error}</Notice>}
+          </motion.div>
+        </section>
+      )}
     </main>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="form-field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="notice">
+      <AlertCircle className="size-4" />
+      <span>{children}</span>
+    </div>
   );
 }

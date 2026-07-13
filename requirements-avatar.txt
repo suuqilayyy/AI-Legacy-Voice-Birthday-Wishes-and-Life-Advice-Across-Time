@@ -1,0 +1,5 @@
+# Optional heavy runtime for zero-shot voice cloning.
+# Install only in the dedicated GPU/voice environment:
+#   pip install -r requirements-avatar.txt
+chatterbox-tts
+torchaudio
